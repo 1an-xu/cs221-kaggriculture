@@ -15,7 +15,7 @@ def _step_toward(fx, fy, tx, ty):
         return "SOUTH"
     return None
 
-def _find_target_tile(farm, board_size, have_seed, day):
+def _find_target_tile(farm, board_size, have_seed, day, early_harvest=False):
     fx, fy = farm["farmer"]
     candidates = []
     for y in range(board_size):
@@ -24,7 +24,7 @@ def _find_target_tile(farm, board_size, have_seed, day):
             if isinstance(tile, dict) and tile.get("kind") == "PLANT" and tile["crop"] == "MELON":
                 purpose = None
                 # Harvest if ripe.
-                if _is_ripe(tile, day, "MELON"):
+                if _is_ripe(tile, day, "MELON", early_harvest):
                     purpose = "harvest"
                 if not tile["watered_today"]:
                     purpose = "water" if purpose is None else purpose
@@ -40,16 +40,25 @@ def _find_target_tile(farm, board_size, have_seed, day):
     candidates.sort(key=lambda c: (priority[c[2]], abs(c[0] - fx) + abs(c[1] - fy)))
     return candidates[0]
 
-def _is_ripe(tile, day, crop):
+def _is_ripe(tile, day, crop, early_harvest=False):
     if tile["yield_units"] <= 0:
         return False
     cd = CROPS[crop]
     age = day - tile["planted_day"]
     if age >= cd["max_yield_day"]:
         return True
+    # Early harvest: once a one-time crop has hit max_yield there is nothing left to gain by waiting
+    if early_harvest:
+        return age >= cd["first_yield_day"] and tile["yield_units"] >= cd["max_yield"]
     return False
 
+def greedy_early(obs):
+    return _greedy(obs, early_harvest=True)
+
 def greedy(obs):
+    return _greedy(obs)
+
+def _greedy(obs, early_harvest=False):
     farms = obs.get("farms", [])
     player = obs.get("player", 0)
     private = obs.get("private", {}) or {}
@@ -82,13 +91,12 @@ def greedy(obs):
     farmer = ["PASS"]
 
     if isinstance(tile, dict) and tile.get("kind") == "PLANT" and tile["crop"] == "MELON":
-        age = day - tile["planted_day"]
-        if _is_ripe(tile, day, "MELON"):
+        if _is_ripe(tile, day, "MELON", early_harvest):
             farmer = ["HARVEST"]
         elif not tile["watered_today"]:
             farmer = ["WATER"]
         else:
-            target = _find_target_tile(farm, board_size, seeds.get("MELON", 0) > 0, day)
+            target = _find_target_tile(farm, board_size, seeds.get("MELON", 0) > 0, day, early_harvest)
             if target:
                 step = _step_toward(fx, fy, target[0], target[1])
                 if step:
@@ -96,7 +104,7 @@ def greedy(obs):
     elif tile is None and seeds.get("MELON", 0) > 0:
         farmer = ["PLANT", "MELON"]
     else:
-        target = _find_target_tile(farm, board_size, seeds.get("MELON", 0) > 0, day)
+        target = _find_target_tile(farm, board_size, seeds.get("MELON", 0) > 0, day, early_harvest)
         if target:
             step = _step_toward(fx, fy, target[0], target[1])
             if step:

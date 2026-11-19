@@ -3,13 +3,14 @@ import os
 import statistics
 from kaggle_environments import make
 from agents.melon_maxxer import melon_maxxer
-from agents.agent_greedy import greedy
+from agents.agent_greedy import greedy, greedy_early
 
 # Register agents to evaluate here
 AGENTS = {
     "random": "random",
     "melon_maxxer": melon_maxxer,
     "greedy": greedy,
+    "greedy_early": greedy_early
 }
 
 
