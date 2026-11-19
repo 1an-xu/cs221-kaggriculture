@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+iclr2026.zip
+*.log
+*.aux
+*.out
+*.blg
+*.bbl
+
+# Proposal / LaTeX (kept locally, not in repo)
+*.pdf
+iclr2026/
+
