@@ -3,11 +3,13 @@ import os
 import statistics
 from kaggle_environments import make
 from agents.melon_maxxer import melon_maxxer
+from agents.agent_greedy import greedy
 
 # Register agents to evaluate here
 AGENTS = {
     "random": "random",
     "melon_maxxer": melon_maxxer,
+    "greedy": greedy,
 }
 
 
@@ -77,5 +79,4 @@ def evaluate(num_games=10, opponent="random", output_csv="results.csv"):
 
 
 if __name__ == "__main__":
-    # Start with 10 games to verify runtime speed, then increase to 100 for full evaluation
-    evaluate(num_games=10, opponent="random", output_csv="results.csv")
+    evaluate(num_games=100, opponent="greedy", output_csv="results.csv")
