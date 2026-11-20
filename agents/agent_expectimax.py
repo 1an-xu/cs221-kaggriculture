@@ -2,6 +2,12 @@ from kaggle_environments.envs.kaggriculture.kaggriculture import CROPS, market_p
 
 SELL_THRESHOLD = 200
 
+DEFAULT_CHANCE_OUTCOMES = [
+    (0.0, 0.2), # Opponent holds all crops (no market impact)
+    (0.5, 0.3), # Opponent sells half of their crops
+    (1.0, 0.5), # Opponent sells all of their crops 
+]
+
 def _step_toward(fx, fy, tx, ty):
     if fx > tx:
         return "WEST"
@@ -12,6 +18,29 @@ def _step_toward(fx, fy, tx, ty):
     if fy < ty:
         return "SOUTH"
     return None
+
+# Sum expected yield already growing on any given farm
+def _tally_farm_yield(farm):
+    growing_yields = {crop: 0 for crop in CROPS}
+    if not farm:
+        return growing_yields
+    
+    for row in farm.get("tiles", []):
+        for tile in row:
+            if isinstance(tile, dict) and tile.get("kind") == "PLANT":
+                c = tile.get("crop")
+                if c in growing_yields:
+                    growing_yields[c] += max(tile.get("yield_units", 0), CROPS[c]["max_yield"])
+    return growing_yields
+
+# Leaf node evaluation function in the Expectimax tree.
+# Compute expected daily net profit for a single crop given a specific opponent sell strategy
+def _leaf_value(crop, max_yield, seed_cost, max_yield_day, shed, growing_yield, market_inv, opp_sell):
+    # Total projected supply = shed inventory + current growing plants + this prospective plant
+    projected_supply = shed.get(crop, 0) + growing_yield[crop] + max_yield
+    est_market_inv = market_inv.get(crop, 0) + projected_supply + opp_sell
+    expected_price = market_price(crop, est_market_inv)     
+    return (expected_price * max_yield - seed_cost) / max_yield_day
 
 def _find_target_tile(farm, board_size, have_seed, day, early_harvest=False):
     fx, fy = farm["farmer"]
@@ -51,27 +80,23 @@ def _is_ripe(tile, day, crop, early_harvest=False):
         return age >= cd["first_yield_day"] and tile["yield_units"] >= cd["max_yield"]
     return False
 
-# Evaluate all available crops using a deterministic value function (opp_sell=0 by default)
-# and return the crop with the highest expected net profit per day.
-def choose_crop(farm, day, seeds, shed, market_inv, opp_sell=0):
+# Evaluate all available crops and return the crop with the highest expected net profit per day.
+# Two-layer depth-1 Expectimax decision:
+# Outer loop (Max Node): maximizes over available crop choices
+# Inner loop (Chance Node): takes expectation over opponent sell scenarios
+def choose_crop(farm, opp_farm, day, seeds, shed, market_inv, chance_outcomes):
     money = farm.get("money", 0)
     # Days are 0-indexed (0..29), so day 29 is the last day.
     remaining_days = 29 - day
 
-    # Step 1: count expected yield already growing on the farm per crop
-    # This prevents overestimating future market prices when we already have high supply in the pipeline
-    growing_yield = {crop: 0 for crop in CROPS}
-    for row in farm.get("tiles", []):
-        for tile in row:
-            if isinstance(tile, dict) and tile.get("kind") == "PLANT":
-                c = tile.get("crop")
-                if c in growing_yield:
-                    growing_yield[c] += max(tile.get("yield_units", 0), CROPS[c]["max_yield"])
+    # Step 1: estimate expected yield already growing on both our own farm and opponent's farm
+    my_growing_yield = _tally_farm_yield(farm)
+    opp_growing_yield = _tally_farm_yield(opp_farm)
 
     best_crop = None  
-    best_value = float("-inf")
+    best_expected_value = float("-inf")
 
-    # Step 2: evaluate expected daily ROI for each candidate crop
+    # Step 2: outer Max Node: evaluate expected daily ROI for each candidate crop
     for crop, cd in CROPS.items():
         seed_cost = cd["seed"]
         max_yield = cd["max_yield"]
@@ -86,25 +111,26 @@ def choose_crop(farm, day, seeds, shed, market_inv, opp_sell=0):
         if remaining_days < cd["max_yield_day"]:
             continue
 
-        # Step 3: estimate post-sale market inventory and resulting selling price
-        # Total projected supply = shed inventory + current growing plants + this prospective plant
-        projected_supply = shed.get(crop, 0) + growing_yield[crop] + max_yield
-        est_market_inv = market_inv.get(crop, 0) + projected_supply + opp_sell
-        expected_price = market_price(crop, est_market_inv)     
+        # Step 3: inner Chance Node: compute expected value across opponent sell probabilities
+        expected_value = 0.0
+        for sell_percentage, prob in chance_outcomes:
+            opp_sell = sell_percentage * opp_growing_yield[crop]
+            expected_value += prob * _leaf_value(crop, max_yield, seed_cost, max_yield_day, shed, my_growing_yield, market_inv, opp_sell)
 
-        # Step 4: calculate expected net profit per day
-        net_profit_per_day = (expected_price * max_yield - seed_cost) / max_yield_day
-
-        if net_profit_per_day > best_value:
-            best_value = net_profit_per_day
+        if expected_value > best_expected_value:
+            best_expected_value = expected_value
             best_crop = crop
 
-    return best_crop   
+    return best_crop
+
+# Assume opponent doesn't sell
+def expectimax_no_opp(obs):
+    return _expectimax(obs, early_harvest=False, chance_outcome=[(0.0, 1.0)])   
 
 def expectimax_agent(obs):
-    return _expectimax(obs, early_harvest=False)
+    return _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES)
 
-def _expectimax(obs, early_harvest=False):
+def _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES):
     farms = obs.get("farms", [])
     player = obs.get("player", 0)
     private = obs.get("private", {}) or {}
@@ -112,6 +138,7 @@ def _expectimax(obs, early_harvest=False):
         return {"farmer": ["PASS"], "hands": [], "market": []}
 
     farm = farms[player]
+    opp_farm = farms[1 - player] if len(farms) > 1 else None
     board_size = len(farm["tiles"])
     fx, fy = farm["farmer"]
     tile = farm["tiles"][fy][fx]
@@ -124,7 +151,7 @@ def _expectimax(obs, early_harvest=False):
     market_inv = market_obs.get("inventory", {})
 
     # choose the optimal crop to plan for this turn 
-    crop_to_plant = choose_crop(farm, day, seeds, shed, market_inv, opp_sell=0)
+    crop_to_plant = choose_crop(farm, opp_farm, day, seeds, shed, market_inv, chance_outcome)
 
     # Phase 1: market orders
     market = []
