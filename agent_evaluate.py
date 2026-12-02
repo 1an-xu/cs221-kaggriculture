@@ -87,5 +87,5 @@ def evaluate(num_games=10, opponent="random", output_csv="results.csv"):
 if __name__ == "__main__":
     # Filter AGENTS before running (evaluate() appends to output_csv):
     # - results_expectimax.csv: 6 base agents vs. "random" and "greedy" (100 games each)
-    # - results_sell.csv: "expectimax_liquidate" & "expectimax_mdp" vs. "greedy" (100 games)
-    evaluate(num_games=100, opponent="greedy", output_csv="results_sell.csv")
+    # - results_sell.csv: "expectimax_liquidate" & "expectimax_mdp" vs. "greedy" & “random”(100 games)
+    evaluate(num_games=100, opponent="random", output_csv="results_sell.csv")

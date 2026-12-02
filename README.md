@@ -35,7 +35,7 @@ python3 -m venv .venv
 | `agents/sell_mdp.py` | Selling-MDP solver used by `expectimax_mdp`. Run `python -m agents.sell_mdp` for two sanity checks |
 | `agent_evaluate.py` | Evaluation script: seeds 0..N-1, alternating seats, one row per game written to CSV |
 | `results_expectimax.csv` | Progress-report results: 6 agents (`random`, `melon_maxxer`, `greedy`, `greedy_early`, `expectimax`, `expectimax_no_opp`) x 2 opponents (`random`, `greedy`) x 100 seeds |
-| `results_sell.csv` | Sell-policy results: `expectimax_liquidate` and `expectimax_mdp` vs. `greedy` x 100 seeds. Also contains `greedy` vs. `greedy` rows, which repeat those in `results_expectimax.csv`; filter by `agent` |
+| `results_sell.csv` | Sell-policy results: `expectimax_liquidate` and `expectimax_mdp` x 2 opponents (`random`, `greedy`) x 100 seeds. Also contains `greedy` vs. `greedy` and `random` vs. `random` rows left over from the runs; filter by `agent` |
 
 ## Running the evaluation
 
@@ -52,7 +52,7 @@ duplicate rows. To reproduce one results file, keep only that experiment's agent
 | Output file | Agents to keep in `AGENTS` | Calls |
 |---|---|---|
 | `results_expectimax.csv` | the 6 base agents | `evaluate(num_games=100, opponent="random", ...)` and `evaluate(num_games=100, opponent="greedy", ...)` |
-| `results_sell.csv` | `greedy`, `expectimax_liquidate`, `expectimax_mdp` | `evaluate(num_games=100, opponent="greedy", ...)` |
+| `results_sell.csv` | `greedy`, `expectimax_liquidate`, `expectimax_mdp` | `evaluate(num_games=100, opponent="random", ...)` and `evaluate(num_games=100, opponent="greedy", ...)` |
 
 Games involving only deterministic agents (for example, any agent vs. `greedy`) are fully
 reproducible. Games against Kaggle's built-in `random` agent vary slightly between runs,
