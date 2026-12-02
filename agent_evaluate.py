@@ -4,7 +4,7 @@ import statistics
 from kaggle_environments import make
 from agents.melon_maxxer import melon_maxxer
 from agents.agent_greedy import greedy, greedy_early
-from agents.agent_expectimax import expectimax_agent, expectimax_no_opp
+from agents.agent_expectimax import expectimax_agent, expectimax_no_opp, expectimax_liquidate, expectimax_mdp
 
 # Register agents to evaluate here
 AGENTS = {
@@ -14,6 +14,8 @@ AGENTS = {
     "greedy_early": greedy_early,
     "expectimax": expectimax_agent,
     "expectimax_no_opp": expectimax_no_opp,
+    "expectimax_liquidate": expectimax_liquidate,
+    "expectimax_mdp": expectimax_mdp,
 }
 
 
@@ -83,4 +85,7 @@ def evaluate(num_games=10, opponent="random", output_csv="results.csv"):
 
 
 if __name__ == "__main__":
-    evaluate(num_games=100, opponent="greedy", output_csv="results_expectimax.csv")
+    # Filter AGENTS before running (evaluate() appends to output_csv):
+    # - results_expectimax.csv: 6 base agents vs. "random" and "greedy" (100 games each)
+    # - results_sell.csv: "expectimax_liquidate" & "expectimax_mdp" vs. "greedy" (100 games)
+    evaluate(num_games=100, opponent="greedy", output_csv="results_sell.csv")

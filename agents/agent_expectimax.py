@@ -1,4 +1,6 @@
 from kaggle_environments.envs.kaggriculture.kaggriculture import CROPS, market_price
+import math
+from agents.sell_mdp import MARKET_I0, get_mdp_sell_qty
 
 SELL_THRESHOLD = 200
 
@@ -96,7 +98,7 @@ def choose_crop(farm, opp_farm, day, seeds, shed, market_inv, chance_outcomes):
     best_crop = None  
     best_expected_value = float("-inf")
 
-    # Step 2: outer Max Node: evaluate expected daily ROI for each candidate crop
+    # Step 2: outer Max Node: evaluate expected daily net profit for each candidate crop
     for crop, cd in CROPS.items():
         seed_cost = cd["seed"]
         max_yield = cd["max_yield"]
@@ -125,12 +127,19 @@ def choose_crop(farm, opp_farm, day, seeds, shed, market_inv, chance_outcomes):
 
 # Assume opponent doesn't sell
 def expectimax_no_opp(obs):
-    return _expectimax(obs, early_harvest=False, chance_outcome=[(0.0, 1.0)])   
+    return _expectimax(obs, early_harvest=False, chance_outcome=[(0.0, 1.0)])  
+
+# Heuristic liquidation baseline
+def expectimax_liquidate(obs):
+    return _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES, sell_policy="liquidate") 
+
+def expectimax_mdp(obs):
+    return _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES, sell_policy="mdp")
 
 def expectimax_agent(obs):
     return _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES)
 
-def _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES):
+def _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES, sell_policy="threshold"):
     farms = obs.get("farms", [])
     player = obs.get("player", 0)
     private = obs.get("private", {}) or {}
@@ -143,6 +152,8 @@ def _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES
     fx, fy = farm["farmer"]
     tile = farm["tiles"][fy][fx]
     day = obs.get("day", 0)
+    step = obs.get("step", 0)
+    turn_in_day = step % 24
 
     seeds = private.get("seeds", {})
     shed = private.get("shed", {})
@@ -161,9 +172,32 @@ def _expectimax(obs, early_harvest=False, chance_outcome=DEFAULT_CHANCE_OUTCOMES
         qty = shed.get(crop_name, 0)
         if qty > 0:
             if crop_name == "MELON":
-                # Sell melons only when the market is paying enough.
-                if market_prices.get("MELON", 0) >= SELL_THRESHOLD:
-                    market.append(["SELL", "MELON", qty])
+                if sell_policy == "threshold":
+                    # Original baseline: sell melons only when the market is paying enough.
+                    if market_prices.get("MELON", 0) >= SELL_THRESHOLD:
+                        market.append(["SELL", "MELON", qty])
+                elif sell_policy == "liquidate":
+                    # Heuristic baseline: sell all if price >= $200; otherwise spread sales evenly 
+                    # over the final 5 days (days 25..29) on the first turn of each day
+                    if market_prices.get("MELON", 0) >= SELL_THRESHOLD:
+                        market.append(["SELL", "MELON", qty])
+                    elif day >= 25 and turn_in_day == 0:
+                        remaining_days = 30 - day
+                        sell_qty = math.ceil(qty / remaining_days)
+                        market.append(["SELL", "MELON", sell_qty])
+                elif sell_policy == "mdp":
+                    sell_qty = get_mdp_sell_qty(
+                        step=step,
+                        day=day,
+                        shed_melon=qty,
+                        cur_market_inv=market_inv.get("MELON", MARKET_I0),
+                        farm=farm,
+                        opp_farm=opp_farm,
+                        chance_outcomes=chance_outcome,
+                        early_harvest=early_harvest,
+                    )
+                    if sell_qty > 0:
+                        market.append(["SELL", "MELON", sell_qty])
             else:
                 market.append(["SELL", crop_name, qty])
 
